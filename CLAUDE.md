@@ -26,11 +26,11 @@ semantics in `ARCHITECTURE.md` §4.
 - Frontend: React
 - Modbus TCP server: `modbus-serial` (`ServerTCP` class) — see
   `ARCHITECTURE.md` §3.3 for why this library was chosen
-- Physics engine: not yet chosen (candidate: `matter.js`) — verify this
-  works adequately before committing to it; a fallback of hand-rolled
-  simple physics (bottles/liquid only really need 1D motion + basic
-  collision) is acceptable if a full physics library proves too heavy for
-  the target hardware
+- Physics engine: decided (2026-09-10) — hand-rolled 1D motion, no
+  library. `matter.js` was the earlier candidate; not needed because the
+  actual simulation is bottles moving in a straight line with no
+  rotation/gravity/multi-body collision. See `ARCHITECTURE.md` §3.2/§3.2.1
+  and `backend/src/worldSim.js`.
 - Containerization: Docker, single container for the whole backend
 
 ## Non-negotiable constraints
@@ -97,27 +97,42 @@ that matters for the attack surface. Implemented in `backend/src/softPlc.js`.
 ```
 backend/
   src/
-    registers.js   — tag/address map, ports, scan interval (constants only)
+    registers.js   — tag/address map, ports, scan interval, World Sim constants (ARCHITECTURE.md §3.2.1)
     softPlc.js      — the state machine + register store (ARCHITECTURE.md §6/§6.1)
-    server.js       — wires softPlc.js to a Modbus TCP server + WebSocket server
+    worldSim.js     — bottle motion/fill/sensor simulation (ARCHITECTURE.md §3.2/§3.2.1)
+    server.js       — wires softPlc.js + worldSim.js to a Modbus TCP server + WebSocket server
   test/
-    softPlc.test.js — unit tests for the state machine (no external deps; run with `npm test`)
+    softPlc.test.js   — unit tests for the state machine (no external deps; run with `npm test`)
+    worldSim.test.js  — unit tests for the World Simulation (no external deps; run with `npm test`)
   package.json
   Dockerfile
 frontend/            — not started yet (Week 4), see frontend/README.md
 ```
 
-**Status as of 2026-09-10:** `softPlc.js`'s state machine is implemented
-and unit-tested (`npm test` — all 6 passing, no external dependencies
-needed). `server.js` (the Modbus TCP + WebSocket wiring) is also now
-verified: `npm install && npm start`, then
-`node test/manual-modbus-check.js` — all 7 checks passed on Mai's own
-machine (2026-09-10), including the key §6.1 behavior (forcing
-`MOTOR`/`NOZZLE` directly reverts within ~100ms; forcing `RUN` sticks).
-Not yet done: a GitHub repo hasn't been created and this directory isn't
-under git yet (`git init` + push is a Week 2 task); the World Simulation
-(`ARCHITECTURE.md` §3.2) and frontend (`frontend/`) haven't been started
-(Week 3–4).
+**Status as of 2026-09-10:** `softPlc.js`'s state machine and
+`server.js`'s Modbus TCP + WebSocket wiring are both implemented and
+✅ verified end-to-end on Mai's own machine (`npm install && npm test &&
+npm start`, then `node test/manual-modbus-check.js` — all checks
+passed), including the key §6.1 behavior (forcing `MOTOR`/`NOZZLE`
+directly reverts within ~100ms; forcing `RUN` sticks). GitHub repo
+created and pushed (`https://github.com/m41-o/virtuaplant-web`), CI
+running `npm test` on push/PR to `backend/` — Week 2 fully done.
+
+Week 3 (World Simulation) is now done on the backend side: `worldSim.js`
+is implemented, unit-tested (13/13 `npm test` cases passing, including a
+combined softPlc+worldSim integration smoke test), and wired into
+`server.js` off the Soft-PLC's own scan tick (see ARCHITECTURE.md §3.2.1
+for the exact per-scan order). **✅ Verified end-to-end on Mai's machine
+(2026-09-10)**: `npm start` + `node test/manual-websocket-check.js` — a
+bottle spawns and its position advances across `state_update` messages,
+all 4 checks passed. (One gotcha hit during verification, not a bug:
+running `manual-modbus-check.js` right after `manual-websocket-check.js`
+without restarting the server sees a bottle already parked at the
+station from the previous run — correct persistent-state behavior, since
+the World Simulation lives in the same long-running server process. That
+script's "no bottle yet" checks only hold right after a fresh restart;
+noted in a comment at the top of the file.) Frontend (`frontend/`) hasn't
+been started yet (Week 4) — that's next.
 
 ## What not to do
 
