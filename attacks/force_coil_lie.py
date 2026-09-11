@@ -17,14 +17,14 @@ that Coil directly over Modbus (not this simulator's own WebSocket
 frontend, which never reads Modbus) can be fed a false reading for up to
 one scan interval (~100ms) per write. Run with --verify to see this: the
 script writes the forced value then immediately reads it back, and
-separately reports how often the PLC's own next scan had already
-corrected it before the read landed.
+reports (once per second, over that last second only) how often the PLC's
+own next scan had already corrected it before the read landed.
 """
 
 import argparse
 import time
 
-from common import MOTOR, NOZZLE, UNIT_ID, connect
+from common import MOTOR, NOZZLE, UNIT_ID, connect, run_until_interrupted
 
 TAGS = {"motor": MOTOR, "nozzle": NOZZLE}
 
@@ -53,30 +53,37 @@ def main():
         f"(Ctrl+C to stop)..."
     )
 
-    writes = 0
-    seen_forced = 0
+    total_writes = 0
+    window_writes = 0
+    window_forced = 0
     last_report = time.monotonic()
-    try:
-        while True:
-            client.write_coil(address, value, slave=UNIT_ID)
-            writes += 1
-            if args.verify:
-                rr = client.read_coils(address, count=1, slave=UNIT_ID)
-                if rr.bits[0] == value:
-                    seen_forced += 1
-                now = time.monotonic()
-                if now - last_report >= 1.0:
-                    pct = 100 * seen_forced / writes
-                    print(
-                        f"  {writes} writes sent; forced value still visible on "
-                        f"readback {pct:.0f}% of the time (the rest: the PLC's "
-                        f"own scan had already corrected it back)"
-                    )
-                    last_report = now
-    except KeyboardInterrupt:
-        pass
-    finally:
-        client.close()
+
+    def step():
+        nonlocal total_writes, window_writes, window_forced, last_report
+
+        client.write_coil(address, value, slave=UNIT_ID)
+        total_writes += 1
+        if not args.verify:
+            return
+
+        window_writes += 1
+        rr = client.read_coils(address, count=1, slave=UNIT_ID)
+        if not rr.isError() and rr.bits[0] == value:
+            window_forced += 1
+
+        now = time.monotonic()
+        if now - last_report >= 1.0:
+            pct = 100 * window_forced / window_writes if window_writes else 0
+            print(
+                f"  {total_writes} writes sent; forced value was visible on "
+                f"readback {pct:.0f}% of the time in the last second (the rest: "
+                f"the PLC's own scan had already corrected it back)"
+            )
+            last_report = now
+            window_writes = 0
+            window_forced = 0
+
+    run_until_interrupted(client, step)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ than an operator could write RUN=1 back.
 
 import argparse
 
-from common import RUN, UNIT_ID, connect
+from common import RUN, UNIT_ID, connect, run_until_interrupted
 
 
 def main():
@@ -20,13 +20,7 @@ def main():
 
     client = connect(args.host, args.port)
     print(f"Flooding RUN=0 on {args.host}:{args.port} (Ctrl+C to stop)...")
-    try:
-        while True:
-            client.write_coil(RUN, False, slave=UNIT_ID)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        client.close()
+    run_until_interrupted(client, lambda: client.write_coil(RUN, False, slave=UNIT_ID))
 
 
 if __name__ == "__main__":

@@ -36,9 +36,9 @@ terminal:
   reproduce their effect: verified (ARCHITECTURE.md §9) that this has
   zero effect on the physical simulation, only a transient (≤100ms)
   false reading for anything polling that Coil directly over Modbus.
-  `--verify` reads the Coil back after every write and reports how
-  often the forced value was still visible before the PLC's own next
-  scan corrected it.
+  `--verify` reads the Coil back after every write and reports, once
+  per second, how often the forced value was still visible over that
+  last second (not a running average since the script started).
 
 All three take `--host`/`--port` (default `127.0.0.1:502`) and stop
 with Ctrl+C.
