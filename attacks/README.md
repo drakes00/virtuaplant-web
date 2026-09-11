@@ -39,8 +39,18 @@ terminal:
   `--verify` reads the Coil back after every write and reports, once
   per second, how often the forced value was still visible over that
   last second (not a running average since the script started).
+- **`disrupt_spawn.py --toggle-seconds N [--verify]`** — new attack, no
+  original counterpart. Toggles `RUN` on/off every `N` seconds (default
+  0.3) instead of holding it at one value. Unlike forcing MOTOR/NOZZLE,
+  this has a genuine physical effect: verified with `--verify` that it
+  turns a rock-steady ~0.80s interval between bottles reaching the
+  station (continuous RUN=1) into an irregular 1.3-4.0s one — the
+  conveyor motor simply isn't running for roughly half of every cycle.
+  See the script's own docstring for why this *isn't* the "bottles
+  bunch up" effect a naive reading of the World Simulation's spawn
+  timer might predict.
 
-All three take `--host`/`--port` (default `127.0.0.1:502`) and stop
+All four take `--host`/`--port` (default `127.0.0.1:502`) and stop
 with Ctrl+C.
 
 ## Why not the original's `LEVEL`/`CONTACT` spoofing?
