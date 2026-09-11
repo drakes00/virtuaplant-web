@@ -149,6 +149,46 @@ been started yet (Week 4) — that's next.
 - Don't hand-wave the DI/CO distinction back into "everything is a
   Holding Register" the way the original implementation effectively did.
 
+## Work log (for daily reports — always keep this updated)
+
+Mai keeps a running work log at `~/internship/notes/<YYYY-MM-DD>.md` (a
+sibling directory next to this repo, not inside it) and uses it as the
+source material for her internship daily reports. This applies **no
+matter which tool did the work** — a Claude Code session here, or a
+separate claude.ai/Cowork session working on the same project. Whichever
+one is doing the work for the day is the one responsible for keeping the
+log current.
+
+Whenever you finish a meaningful chunk of work in this repo (implemented
+something, fixed a bug, made a design/library decision, ran a
+verification, etc.), append a dated entry to today's
+`~/internship/notes/<YYYY-MM-DD>.md` — create the file for today if it
+doesn't exist yet — with a few sentences on what was done and why, in the
+same style as the existing entries there (Japanese, numbered `##`
+sections per topic). Do this as you go, not only in one big write-up at
+the end of a session. If that notes directory isn't reachable from where
+you're running (e.g. no filesystem access to it), just say so rather than
+skipping it silently — Mai would rather know logging didn't happen than
+have a silent gap on that day's report.
+
+## Learning notes (for Mai — always keep this updated too)
+
+Alongside the dated work log above, Mai keeps a standing (non-dated)
+explainer file at `~/internship/notes/web-app-explained.md` — written for
+her own learning, in Japanese. It covers: what the project is and why,
+the current architecture in plain terms, a comparison table against the
+original Python VirtuaPlant implementation (`~/internship/virtuaplant/plants/bottle-filling/`),
+a running "current progress" section, and a small glossary. This applies
+no matter which tool did the work, same as the dated work log.
+
+Whenever you finish a meaningful chunk of work in this repo, update this
+file too (not just the dated log): refresh the "現在の進捗" section, and
+if the change affects how a component works or diverges further from the
+original VirtuaPlant, update the relevant explanation/comparison-table
+row — don't just append, keep it accurate as a snapshot. If this file
+isn't reachable from where you're running, say so rather than skipping
+it silently, same as for the dated work log.
+
 ## Reference material
 
 - `ARCHITECTURE.md` — full system design (read this first)
