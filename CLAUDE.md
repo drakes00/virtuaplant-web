@@ -146,6 +146,13 @@ MOTOR/NOZZLE/bottles and the sensor lamps in both the World View and the
 HMI table, no console errors. Pushed to GitHub (`649f67f`), with a
 `frontend-checks.yml` CI workflow (lint + build) passing.
 
+**Frontend automated tests added (2026-09-11)**: Vitest + React Testing
+Library (`frontend/src/**/*.test.{js,jsx}`), 18 cases covering
+`useSimulationSocket` (connect/reconnect/state updates/sendCommand, with
+a mock `WebSocket`) and the `WorldView`/`Hmi` components (rendering from
+props, Run/Stop click behavior). Run with `npm test` inside `frontend/`;
+`frontend-checks.yml` now runs lint → test → build.
+
 **Docker (§7) implemented and verified (2026-09-11)**: the root
 `Dockerfile` now builds the frontend and serves it from the same backend
 process/port as the WebSocket server (`backend/src/staticServer.js`) —
