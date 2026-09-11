@@ -49,8 +49,16 @@ terminal:
   See the script's own docstring for why this *isn't* the "bottles
   bunch up" effect a naive reading of the World Simulation's spawn
   timer might predict.
+- **`recon.py`** — new script, no original counterpart, and the only
+  one here that's read-only: sends zero writes. Polls every register
+  in a tight loop and logs a timestamped line whenever any value
+  changes. Demonstrates the step that usually precedes an active
+  attack in a real ICS intrusion — silent eavesdropping. Since Modbus
+  TCP has no authentication, anyone who can reach `:502` can watch the
+  entire process rhythm (RUN/STOP cycles, bottles filling, sensor
+  timing) without the plant or its operator ever knowing.
 
-All four take `--host`/`--port` (default `127.0.0.1:502`) and stop
+All five take `--host`/`--port` (default `127.0.0.1:502`) and stop
 with Ctrl+C.
 
 ## Why not the original's `LEVEL`/`CONTACT` spoofing?
