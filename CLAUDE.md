@@ -163,6 +163,23 @@ container on :3000, and an external Modbus TCP client can read/write
 Coils against the container's :502 (`RUN` write round-tripped
 correctly).
 
+**Crash-safety hardening (2026-09-11)**: a second round of code review
+found `staticServer.js`'s own crash fix hadn't actually closed the gap
+(the `fs.readFile` callback body ran outside its enclosing try/catch's
+scope) — rewritten as `fs.promises` + `async/await`, which doesn't have
+that gap (verified: `fs.promises.stat` never throws synchronously even
+for a NUL-byte path, always rejects instead, so `await` + `try/catch`
+catches it uniformly). Separately, `server.js`'s WS message handler and
+`tick` handler had zero error handling; added targeted `try/catch` to
+both rather than a blanket process-level handler — see ARCHITECTURE.md
+§9 for the full reasoning — plus `docker run
+--restart=unless-stopped` (root `README.md`) so a genuinely unexpected
+crash self-heals in seconds instead of staying down. Verified with fault
+injection (monkey-patched `world.advance`/`plc.setCoil` to throw,
+confirmed the process kept running and later ticks/messages still
+worked) and the existing manual-modbus-check.js (7/7 still passing).
+21/21 automated backend tests pass.
+
 ## What not to do
 
 - Don't reintroduce the original's five-separate-Modbus-server topology
