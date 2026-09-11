@@ -95,18 +95,19 @@ that matters for the attack surface. Implemented in `backend/src/softPlc.js`.
 ## Repository layout
 
 ```
+Dockerfile             — multi-stage: builds frontend/, copies its dist into the backend image as backend/public (ARCHITECTURE.md §7)
 backend/
   src/
-    registers.js   — tag/address map, ports, scan interval, World Sim constants (ARCHITECTURE.md §3.2.1)
-    softPlc.js      — the state machine + register store (ARCHITECTURE.md §6/§6.1)
-    worldSim.js     — bottle motion/fill/sensor simulation (ARCHITECTURE.md §3.2/§3.2.1)
-    server.js       — wires softPlc.js + worldSim.js to a Modbus TCP server + WebSocket server
+    registers.js      — tag/address map, ports, scan interval, World Sim constants (ARCHITECTURE.md §3.2.1)
+    softPlc.js         — the state machine + register store (ARCHITECTURE.md §6/§6.1)
+    worldSim.js        — bottle motion/fill/sensor simulation (ARCHITECTURE.md §3.2/§3.2.1)
+    staticServer.js     — minimal static file handler for the built frontend, no express dep (ARCHITECTURE.md §7)
+    server.js          — wires softPlc.js + worldSim.js to a Modbus TCP server + one HTTP server (static frontend + WebSocket, shared port 3000)
   test/
     softPlc.test.js   — unit tests for the state machine (no external deps; run with `npm test`)
     worldSim.test.js  — unit tests for the World Simulation (no external deps; run with `npm test`)
   package.json
-  Dockerfile
-frontend/            — not started yet (Week 4), see frontend/README.md
+frontend/            — React + Vite (plain JS). World View + HMI implemented (ARCHITECTURE.md §3.5/§3.6), see frontend/README.md
 ```
 
 **Status as of 2026-09-10:** `softPlc.js`'s state machine and
@@ -131,8 +132,28 @@ without restarting the server sees a bottle already parked at the
 station from the previous run — correct persistent-state behavior, since
 the World Simulation lives in the same long-running server process. That
 script's "no bottle yet" checks only hold right after a fresh restart;
-noted in a comment at the top of the file.) Frontend (`frontend/`) hasn't
-been started yet (Week 4) — that's next.
+noted in a comment at the top of the file.)
+
+Frontend (Week 4) is now implemented: `frontend/` is a React + Vite app
+(plain JavaScript). `WorldView.jsx` (ARCHITECTURE.md §3.5) renders the
+conveyor/bottles/nozzle/sensors purely from `state_update` WebSocket
+messages; `Hmi.jsx` (§3.6) provides the Run/Stop control and a read-only
+register table. UI text is English throughout. **✅ Verified end-to-end
+on Mai's machine (2026-09-10/11)**: `npm run dev` + backend running,
+driven with Playwright — Run/Stop toggling correctly moves
+MOTOR/NOZZLE/bottles and the sensor lamps in both the World View and the
+HMI table, no console errors. Pushed to GitHub (`649f67f`), with a
+`frontend-checks.yml` CI workflow (lint + build) passing.
+
+**Docker (§7) implemented and verified (2026-09-11)**: the root
+`Dockerfile` now builds the frontend and serves it from the same backend
+process/port as the WebSocket server (`backend/src/staticServer.js`) —
+`docker build -t virtuaplant-web .` (build context = repo root) then
+`docker run -p 502:502 -p 3000:3000 virtuaplant-web`. Verified on Mai's
+machine: the page loads and connects over WebSocket when served from the
+container on :3000, and an external Modbus TCP client can read/write
+Coils against the container's :502 (`RUN` write round-tripped
+correctly).
 
 ## What not to do
 
