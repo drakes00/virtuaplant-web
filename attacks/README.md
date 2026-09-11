@@ -1,0 +1,52 @@
+# Attack scripts
+
+Python 3 + [pymodbus](https://pymodbus.readthedocs.io/) scripts that
+attack this project's Modbus TCP server (`:502`, unit ID 1) — the
+"legitimately attackable target" ARCHITECTURE.md §1 describes. These are
+reference scripts validating the new backend's Modbus interface, not an
+exhaustive attack suite; see ARCHITECTURE.md §9 ("Existing attack
+scripts") for why they differ from the original VirtuaPlant's
+`attacks/` and what each replaces.
+
+## Setup
+
+```
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+## Scripts
+
+Run the backend first (`cd ../backend && npm start`), then in another
+terminal:
+
+- **`stop_all.py`** — floods `RUN=0`. Denial of service: the plant
+  halts and stays halted. Direct port of the original's `stop_all.py`
+  (a legitimate Coil write, no changes needed).
+- **`deny_stop.py`** — floods `RUN=1`. Denial of operator control: any
+  legitimate Stop command from the HMI gets overridden within one scan
+  (~100ms). Replaces the original's `never_stop.py`.
+- **`force_coil_lie.py --tag motor|nozzle --value on|off [--verify]`**
+  — floods a forced write to `MOTOR` or `NOZZLE`. Replaces the
+  original's `move_and_fill.py`/`stop_and_fill.py`, but **does not**
+  reproduce their effect: verified (ARCHITECTURE.md §9) that this has
+  zero effect on the physical simulation, only a transient (≤100ms)
+  false reading for anything polling that Coil directly over Modbus.
+  `--verify` reads the Coil back after every write and reports how
+  often the forced value was still visible before the PLC's own next
+  scan corrected it.
+
+All three take `--host`/`--port` (default `127.0.0.1:502`) and stop
+with Ctrl+C.
+
+## Why not the original's `LEVEL`/`CONTACT` spoofing?
+
+The original 3 of 4 scripts wrote directly to `LEVEL`/`CONTACT`
+(Discrete Inputs). That's not a Modbus attack that works against a
+standards-compliant server — there is no Modbus write function code
+that targets a Discrete Input at all (05/15 write Coils, 06/16 write
+Holding Registers only). It only worked in the original because its
+server backed every register type with the same shared memory block.
+This backend implements Coils/Discrete Inputs correctly (CLAUDE.md
+constraint #1/#2), so that class of attack has no equivalent here — see
+ARCHITECTURE.md §9 for the full writeup and the decision record.

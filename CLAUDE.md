@@ -108,6 +108,7 @@ backend/
     worldSim.test.js  — unit tests for the World Simulation (no external deps; run with `npm test`)
   package.json
 frontend/            — React + Vite (plain JS). World View + HMI implemented (ARCHITECTURE.md §3.5/§3.6), see frontend/README.md
+attacks/             — Python 3 + pymodbus attack scripts against the Modbus TCP server, see attacks/README.md and ARCHITECTURE.md §9
 ```
 
 **Status as of 2026-09-10:** `softPlc.js`'s state machine and
@@ -165,10 +166,25 @@ correctly).
   Modbus TCP server. It needs to be attackable exactly the way real
   unprotected Modbus TCP is.
 - Don't try to reuse the original repository's `attacks/` scripts as-is —
-  they're in Python 2 syntax and don't run under current Python. They're
-  reference material for later, not working code.
+  they're in Python 2 syntax and don't run under current Python, and 3 of
+  the 4 depend on writing directly to `LEVEL`/`CONTACT` (Discrete
+  Inputs), which only "worked" against the original's buggy shared-block
+  server and isn't a real Modbus attack at all (see next bullet and
+  ARCHITECTURE.md §9). This repo's own `attacks/` (Python 3, working) are
+  the replacements, not ports.
 - Don't hand-wave the DI/CO distinction back into "everything is a
-  Holding Register" the way the original implementation effectively did.
+  Holding Register" the way the original implementation effectively did
+  — including under pressure to make an old attack script work again.
+  There is no Modbus write function code that targets a Discrete Input;
+  a writable DI is not "a more realistic ICS," it's a non-compliant
+  server, which directly contradicts constraint #1 above. See
+  ARCHITECTURE.md §9 for the full decision record (2026-09-11).
+- Don't assume forcing `MOTOR`/`NOZZLE` via Modbus affects the physical
+  simulation — verified (ARCHITECTURE.md §9) that it doesn't;
+  `worldSim.advance()` only ever runs off the Soft-PLC's freshly
+  computed value, never a value force-written mid-scan. Framing a new
+  attack script around "hold the forced value long enough to move a
+  bottle" would be building on a false premise.
 
 ## Work log (for daily reports — always keep this updated)
 
