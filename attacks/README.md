@@ -8,6 +8,10 @@ exhaustive attack suite; see ARCHITECTURE.md §9 ("Existing attack
 scripts") for why they differ from the original VirtuaPlant's
 `attacks/` and what each replaces.
 
+**Writing your own instead?** See `../REGISTER_MAP.md` — the register
+map and control logic on their own, with no design history, everything
+you need to write a new attack from scratch in any language.
+
 ## Setup
 
 ```

@@ -253,5 +253,8 @@ it silently, same as for the dated work log.
 ## Reference material
 
 - `ARCHITECTURE.md` — full system design (read this first)
+- `REGISTER_MAP.md` — standalone, attacker-facing register map/control
+  logic reference (for external readers writing attack scripts; no
+  design history, unlike ARCHITECTURE.md §4)
 - Original simulator: https://github.com/drakes00/virtuaplant
   (`plants/bottle-filling/`)
