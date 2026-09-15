@@ -61,6 +61,24 @@ terminal:
 All five take `--host`/`--port` (default `127.0.0.1:502`) and stop
 with Ctrl+C.
 
+- **`mbaps_demo.py`** — not an attack on `:502` at all. Compares a
+  `deny_stop.py`-style `RUN=1` write against the opt-in, mutually-TLS
+  MODBUS/TCP Security endpoint on `:802`
+  (`../backend/src/secureModbusServer.js`, off by default —
+  `MODBUS_SECURITY_ENABLED=true`) in three identities: no client
+  certificate, a read-only `Viewer` certificate, and a read+write
+  `Operator` certificate. Needs `../backend/certs/generate-certs.sh` run
+  first. See `ARCHITECTURE.md` §6.3 for what this protection is (and
+  isn't).
+- **`deny_stop_authenticated.py`** — the other half of that point.
+  Floods `RUN=1` against `:802` using a genuine `Operator` certificate
+  (not a missing/read-only one), continuously rather than once. Every
+  write is accepted — mbaps authenticates identity, not rate — so this
+  is only caught by `tamperWarning` (ARCHITECTURE.md §6.2), which
+  watches RUN write frequency regardless of which port or identity it
+  came in on. Watch the HMI while this runs to see the warning banner
+  fire.
+
 ## Why not the original's `LEVEL`/`CONTACT` spoofing?
 
 The original 3 of 4 scripts wrote directly to `LEVEL`/`CONTACT`
