@@ -40,12 +40,17 @@ teaching target) and from the supervisor's explicit instructions — don't
 "simplify past" them even if they seem like odd choices for a normal web
 app:
 
-1. **The Modbus TCP server must be a real, standards-compliant Modbus TCP
-   server, reachable from outside the Docker container**, on port 502.
-   This is the actual attack surface the project exists to provide; it is
-   not optional, and it should not be watered down, authenticated, or
-   otherwise made "safer" than real Modbus TCP is (real Modbus has no
-   authentication or encryption at all — that's the point).
+1. **The plain Modbus TCP server on port 502 must be a real,
+   standards-compliant Modbus TCP server, reachable from outside the
+   Docker container, and must stay exactly as unprotected as real Modbus
+   TCP is** — no auth, no encryption, no watering it down. This is the
+   actual attack surface the project exists to provide; it is not
+   optional. This does **not** forbid a *separate, additional, opt-in*
+   protected endpoint alongside it — `secureModbusServer.js` (mbaps,
+   ARCHITECTURE.md §6.3) is exactly that, added 2026-09-14 after Mai
+   confirmed directly with the supervisor that building a protected
+   variant for comparison is welcome. The constraint is about :502 never
+   changing, not about a second port never existing.
 2. **Keep DI and CO semantically distinct**, even though every value here
    is boolean and it would be technically possible to cram everything into
    one register type the way the original codebase did. Sensors
@@ -102,10 +107,13 @@ backend/
     softPlc.js         — the state machine + register store (ARCHITECTURE.md §6/§6.1)
     worldSim.js        — bottle motion/fill/sensor simulation (ARCHITECTURE.md §3.2/§3.2.1)
     staticServer.js     — minimal static file handler for the built frontend, no express dep (ARCHITECTURE.md §7)
+    secureModbusServer.js — mbaps (MODBUS/TCP Security), opt-in mutual-TLS + role-based Modbus endpoint on :802 (ARCHITECTURE.md §6.3)
     server.js          — wires softPlc.js + worldSim.js to a Modbus TCP server + one HTTP server (static frontend + WebSocket, shared port 3000)
+  certs/               — self-signed CA/server/client certs for secureModbusServer.js, see certs/generate-certs.sh (gitignored, regenerate anytime)
   test/
     softPlc.test.js   — unit tests for the state machine (no external deps; run with `npm test`)
     worldSim.test.js  — unit tests for the World Simulation (no external deps; run with `npm test`)
+    secureModbusServer.test.js — unit tests for mbaps's request/role logic (no external deps; run with `npm test`)
   package.json
 frontend/            — React + Vite (plain JS). World View + HMI implemented (ARCHITECTURE.md §3.5/§3.6), see frontend/README.md
 attacks/             — Python 3 + pymodbus attack scripts against the Modbus TCP server, see attacks/README.md and ARCHITECTURE.md §9
@@ -180,6 +188,55 @@ confirmed the process kept running and later ticks/messages still
 worked) and the existing manual-modbus-check.js (7/7 still passing).
 21/21 automated backend tests pass.
 
+**Attack scripts (2026-09-11)**: `attacks/` (Python 3 + pymodbus) added —
+`stop_all.py`, `deny_stop.py`, `force_coil_lie.py`, `recon.py`, and
+`disrupt_spawn.py` — replacing the original's Python 2 / DI-spoofing
+scripts (see ARCHITECTURE.md §9 for why they differ). Pushed to GitHub;
+`main` is fully in sync with `origin/main`.
+
+**Tamper detection (2026-09-14)**: added a RUN write-rate anomaly
+detector in `softPlc.js` (`tamperWarning`, ARCHITECTURE.md §6.2), driven
+by a 2026-09-14 supervisor-meeting learning goal (visible signal when
+tampering occurs — see `notes/2026-09-14.md`). Flags when RUN gets
+written more than `TAMPER_DETECTION.RUN_WRITE_THRESHOLD` times within a
+`RUN_WRITE_WINDOW_TICKS`-tick rolling window (`registers.js`), forwarded
+over WebSocket, and rendered as a warning banner in `Hmi.jsx`. Verified
+end-to-end: 3 new backend tests (26/26 passing) plus 2 new frontend
+tests (24/24 passing) covering the trip/decay logic and the banner
+render, and a live check — backend running, `attacks/deny_stop.py`
+flooding RUN — confirmed via a WebSocket listener that `tamperWarning`
+flips `true` during the flood and back to `false` within one window
+after it stops, and via Playwright (real Chromium) that the HMI banner
+appears/disappears in step, with zero console errors.
+
+**World Simulation tuning + a stop/spawn bug fix (2026-09-14)**: adjusted
+`CONVEYOR_SPEED` (5→3), `FILL_RATE` (25→15), `CONVEYOR_LENGTH` (100→80,
+also fixed in the frontend's separately-maintained copy in
+`WorldView.jsx`), and `SPAWN_INTERVAL_TICKS` (8→5) per Mai's feedback on
+the visual pacing. While doing so, found and fixed a real bug: bottle
+spawning in `worldSim.js` ran on the tick clock regardless of `MOTOR`,
+so a long Stop could silently queue an extra bottle that wouldn't
+otherwise exist — spawning is now gated on `MOTOR` being on (test added,
+27/27 passing at the time).
+
+**mbaps — MODBUS/TCP Security, opt-in (2026-09-14)**: implemented the
+real MODBUS/TCP Security spec (mutual TLS + certificate-based role
+authorization) as a second, additional Modbus endpoint on `:802`
+(`secureModbusServer.js`, `MODBUS_SECURITY_ENABLED=true`), after Mai
+confirmed directly with the supervisor that this is welcome, framed as a
+comparison exercise (run the same attacks against the protected and
+unprotected targets). The plain `:502` server is untouched — see
+ARCHITECTURE.md §6.3 for the full design, the two real bugs found and
+fixed while building it (a peer-certificate shape mismatch that crashed
+the process, and `rejectUnauthorized` not actually rejecting a
+no-certificate client on its own), and the honest limit of the
+protection (an authenticated Operator can still flood `RUN`; that's
+`tamperWarning`'s job, not this one's). Verified: 7 new unit tests
+(35/35 backend tests passing with the feature off by default),
+`test/manual-modbus-security-check.js` (real mutual-TLS handshake, both
+roles, a no-cert rejection) and `attacks/mbaps_demo.py` (the three-way
+comparison) both passing against a live server.
+
 ## What not to do
 
 - Don't reintroduce the original's five-separate-Modbus-server topology
@@ -187,8 +244,10 @@ worked) and the existing manual-modbus-check.js (7/7 still passing).
   deliberately consolidated into a single register space (supervisor
   approved this simplification — see `ARCHITECTURE.md` §4).
 - Don't add authentication, encryption, or any other protection to the
-  Modbus TCP server. It needs to be attackable exactly the way real
-  unprotected Modbus TCP is.
+  plain Modbus TCP server on :502. It needs to stay attackable exactly
+  the way real unprotected Modbus TCP is — that's constraint #1. (A
+  separate, additional, opt-in port for that is fine and already exists:
+  `secureModbusServer.js`, ARCHITECTURE.md §6.3.)
 - Don't try to reuse the original repository's `attacks/` scripts as-is —
   they're in Python 2 syntax and don't run under current Python, and 3 of
   the 4 depend on writing directly to `LEVEL`/`CONTACT` (Discrete
