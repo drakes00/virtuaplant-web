@@ -79,6 +79,27 @@ with Ctrl+C.
   came in on. Watch the HMI while this runs to see the warning banner
   fire.
 
+## Running the mbaps comparison exercise with more than one person
+
+`generate-certs.sh` produces a throwaway CA (`ca.key`/`ca.crt`) plus one
+cert/key pair per role (`operator.*`, `viewer.*`). For a single person
+testing on their own machine, running the script once and using the
+files it produces is enough.
+
+For a class/group exercise — letting several people connect their own
+Modbus clients to `:802` — only the two **client** cert/key pairs
+(`operator.crt`+`operator.key`, `viewer.crt`+`viewer.key`) should be
+handed out. Don't hand out `ca.key`: it's the private signing key, and
+whoever holds it can mint a certificate with any `OU` (role) they like,
+which defeats the point of the Operator/Viewer distinction being
+demonstrated. Keep `ca.key` with whoever runs the exercise, and
+distribute only the already-issued client cert/key pairs.
+
+All of `certs/*.key`/`certs/*.crt` are gitignored (see CLAUDE.md), so
+cloning this repo alone does not hand anyone a working certificate —
+they must receive the generated files out-of-band, or run
+`generate-certs.sh` themselves against a CA someone shares with them.
+
 ## Why not the original's `LEVEL`/`CONTACT` spoofing?
 
 The original 3 of 4 scripts wrote directly to `LEVEL`/`CONTACT`
