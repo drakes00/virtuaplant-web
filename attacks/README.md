@@ -49,6 +49,17 @@ terminal:
   See the script's own docstring for why this *isn't* the "bottles
   bunch up" effect a naive reading of the World Simulation's spawn
   timer might predict.
+- **`force_maintenance_overflow.py [--verify]`** — new attack, no
+  original counterpart, and the real overflow attack `force_coil_lie.py`
+  above documents as impossible with a plain forced write. Stops the
+  line (`RUN=0`), then engages `NOZZLE_MAINTENANCE` (ARCHITECTURE.md
+  §6.4) before forcing `NOZZLE=1` — that maintenance Coil suspends the
+  scan cycle's re-assert for `NOZZLE` specifically, so the forced value
+  genuinely sticks this time, and a bottle sitting at the station
+  overflows for real. `fillLevel` itself isn't exposed over Modbus;
+  `--verify` reports how long `LEVEL` has been stuck true without
+  clearing (the protocol-visible proxy) — watch the frontend's World
+  View for the actual overflow (the bottle turns red and "drips").
 - **`recon.py`** — new script, no original counterpart, and the only
   one here that's read-only: sends zero writes. Polls every register
   in a tight loop and logs a timestamped line whenever any value
@@ -58,7 +69,7 @@ terminal:
   entire process rhythm (RUN/STOP cycles, bottles filling, sensor
   timing) without the plant or its operator ever knowing.
 
-All five take `--host`/`--port` (default `127.0.0.1:502`) and stop
+All six take `--host`/`--port` (default `127.0.0.1:502`) and stop
 with Ctrl+C.
 
 - **`mbaps_demo.py`** — not an attack on `:502` at all. Compares a

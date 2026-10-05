@@ -4,12 +4,19 @@
 Those scripts faked CONTACT/LEVEL to make the plant behave physically
 incorrectly (fill while moving, overflow, etc). That's not possible
 against this backend: LEVEL/CONTACT are genuine Discrete Inputs (no
-Modbus write function code even targets them), and forcing MOTOR/NOZZLE
-directly turns out NOT to substitute for it either — verified
-(ARCHITECTURE.md §9, 2026-09-11) that worldSim.advance() only ever runs
-off the value softPlc.tick() just freshly computed, never off a value
-force-written mid-scan. A bottle fills to completion on schedule no
+Modbus write function code even targets them). Forcing MOTOR/NOZZLE
+directly (what THIS script does) doesn't substitute for it either —
+verified (ARCHITECTURE.md §9, 2026-09-11) that worldSim.advance() only
+ever runs off the value softPlc.tick() just freshly computed, never off a
+value force-written mid-scan. A bottle fills to completion on schedule no
 matter how fast you flood MOTOR/NOZZLE here.
+
+(A genuine overflow attack IS possible now, via a second, separate
+mechanism — force_maintenance_overflow.py, ARCHITECTURE.md §6.4 — which
+engages a maintenance-mode Coil first so the forced value survives the
+scan cycle instead of reverting. This script is left as-is precisely
+because it demonstrates why a *plain* forced write, without that,
+doesn't work.)
 
 What this script demonstrates instead — a real, narrower effect: forcing
 a Coil DOES land in the register store immediately, so anything polling

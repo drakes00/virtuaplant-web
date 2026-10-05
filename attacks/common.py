@@ -17,6 +17,8 @@ UNIT_ID = 1
 RUN = 0
 MOTOR = 1
 NOZZLE = 2
+MOTOR_MAINTENANCE = 3  # ARCHITECTURE.md §6.4 — suspends MOTOR's scan re-assert while set
+NOZZLE_MAINTENANCE = 4  # ARCHITECTURE.md §6.4 — suspends NOZZLE's scan re-assert while set
 
 # Discrete Inputs (RO — see ARCHITECTURE.md §9 "Existing attack
 # scripts" for why these are NOT writable here, unlike the original

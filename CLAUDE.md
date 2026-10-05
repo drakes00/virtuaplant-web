@@ -74,7 +74,12 @@ app:
    values shouldn't be externally writable — the forceability is
    deliberate (see `ARCHITECTURE.md` §6.1). What keeps the simulation
    correct is the Soft-PLC's scan loop unconditionally re-asserting the
-   computed value every tick, not blocking the write.
+   computed value every tick, not blocking the write — **except while
+   that variable's maintenance-mode Coil (`MOTOR_MAINTENANCE`/
+   `NOZZLE_MAINTENANCE`, `ARCHITECTURE.md` §6.4) is set, which
+   deliberately suspends the re-assert for exactly that variable,
+   modeling a real PLC's force-I/O feature.** Don't treat that suspension
+   as a bug to "fix" either — it's the whole point of maintenance mode.
 
 ## Register map (do not invent your own addressing without updating `ARCHITECTURE.md`)
 
@@ -236,6 +241,409 @@ protection (an authenticated Operator can still flood `RUN`; that's
 `test/manual-modbus-security-check.js` (real mutual-TLS handshake, both
 roles, a no-cert rejection) and `attacks/mbaps_demo.py` (the three-way
 comparison) both passing against a live server.
+
+**Maintenance mode — force I/O-style actuator override (2026-09-30)**:
+implemented the failure mode the original overflow-attack request
+(Maxime Puys, 2026-09-25 progress meeting) actually needed, confirmed
+with him 2026-09-30 after a design round-trip (see ARCHITECTURE.md §6.4
+for the full design and `notes/questions-for-supervisor.md` for the
+exchange) — also independently suggested by Tomiyama-sensei the same
+week, citing Stuxnet. Two new Coils, `MOTOR_MAINTENANCE`/
+`NOZZLE_MAINTENANCE`, let an external Modbus write suspend `softPlc.js`'s
+scan-cycle re-assert for that one variable, so a forced value genuinely
+sticks instead of reverting within one scan (constraint #6 above, now
+qualified). `worldSim.js`'s `fillLevel` clamp at `BOTTLE_CAPACITY` was
+also removed — inert under normal operation (the state machine already
+turns `NOZZLE` off once `LEVEL` trips), but it's what lets a
+`NOZZLE_MAINTENANCE`-forced `NOZZLE` genuinely overflow a bottle now.
+A `NOZZLE_MAINTENANCE`-forced `NOZZLE` with no bottle at the station now
+sprays onto the floor instead of silently doing nothing (`worldSim.js`'s
+`floorSpill`, station-level state, forwarded over WebSocket same as
+`fillLevel`). The HMI's register table now lists both maintenance Coils.
+New attack script: `attacks/force_maintenance_overflow.py` (stops the
+line, engages `NOZZLE_MAINTENANCE`, forces `NOZZLE`) —
+`force_coil_lie.py`'s docstring updated to point to it, since it's the
+"not possible" case that script documented, now closed by a second,
+separate mechanism rather than by changing what `force_coil_lie.py`
+itself does. Verified: 6 new backend unit tests + 4 new worldSim tests
+(41/41 backend passing), `test/manual-modbus-check.js` extended with a
+maintenance-mode check and run against a live server, and a live
+end-to-end check over real Modbus + WebSocket confirming a bottle's
+`fillLevel` climbed from 15 to 480 (well past the 100 capacity) while
+frozen at the station.
+
+**Frontend overflow visual: several rejected rounds, then reset, then
+landed (2026-09-30, all same day).** `WorldView.jsx` went through many
+attempts at a real overflow treatment before one stuck — an all-red fill,
+animated drip marks, a spreading multi-blob cluster, a single
+asymptotically-growing puddle shape (fixing a real bug along the way
+where a linear growth formula drew a puddle over 1500px across once an
+attack script left running pushed `fillLevel` past 16000), and a small
+fixed cluster of separated water-drop circles (fixing another real bug:
+an earlier version's drops were spaced under 1px apart edge-to-edge and
+rendered as one merged blob anyway) — were each tried live with Mai and
+rejected ("kimoi", "looks like pee", "too big" — see
+`notes/2026-09-30.md` for the full back-and-forth). It was reset once,
+all the way back to the plain `[0, 1]`-clamped fill bar with zero
+overflow-specific rendering, before Mai gave a concrete spec to rebuild
+from: represent the water as small circles (never one large circle),
+falling realistically from the bottle's own mouth, spilling onto the
+lane, and spreading there continuously as more overflows. That's the
+current design — see ARCHITECTURE.md §6.4's Visibility bullet for the
+mechanism (a falling drip + a small-drop cluster whose *count and spread*
+grow, never any single drop's size). `fillLevel > BOTTLE_CAPACITY +
+FILL_RATE`, not just `> BOTTLE_CAPACITY`, is the threshold (a normal fill
+cycle can transiently overshoot capacity by up to one `FILL_RATE` on its
+own, the one-tick sensor lag in §3.2.1's scan order — caught as a
+false-positive risk before any version of this visual shipped). One more
+live-found bug after this shipped: the falling drip was gated on
+`overflowing`/`floorSpill > 0` alone, both of which never reset — so it
+kept "raining" forever even after `NOZZLE_MAINTENANCE` was cleared and
+`NOZZLE` genuinely closed. Fixed by also gating on `state.NOZZLE` itself
+(the already-spilled puddle on the lane correctly stays either way; only
+the actively-falling drip needs to track live `NOZZLE` state). Fall
+animation also sped up (1s → 0.4s per drip) per Mai's feedback.
+
+Two more rounds of live feedback, same session: the drops were vertically
+centered on the conveyor rect ("some unclear place, not on the lane") —
+moved to sit right on its top surface instead (`PUDDLE_BASE_Y`). And the
+spread had no awareness of other bottles, passing straight through them —
+`laneBounds()` now computes how far a puddle may spread before reaching
+a neighboring bottle's near edge, and `laneDrops()` clamps to that bound
+instead of skipping, so drops that can't spread further pile up there
+(pooling against the obstacle, per Mai's request) rather than overlapping
+it. Verified: 10 new frontend tests (37/37 frontend, 41/41 backend
+passing), including regressions for the one-tick overshoot false
+positive, drop size never growing regardless of overflow amount, the
+drip-keeps-falling-after-NOZZLE-closes bug, and the pooling-against-a-
+neighboring-bottle behavior.
+
+Two more small tweaks, same day: the falling drip's speed wasn't tied to
+anything real (an arbitrary 0.4s), so it's now `2 * SCAN_INTERVAL_MS` set
+via a CSS custom property (`--drip-fall-duration`) from a
+`SCAN_INTERVAL_MS` constant added to `WorldView.jsx` (now covered by
+`frontendWorldConstantsSync.test.js` too, alongside the `WORLD` block
+constants). And settled water-drop circles get a slow, staggered
+`water-drop-idle` pulse so the puddle doesn't read as frozen once placed
+— Mai's feedback was that it "just sat there," and a completely static
+puddle undercut the rest of the motion this visual otherwise has.
+
+Then a real "stopped growing" bug, caught from a live screenshot: with a
+neighboring bottle blocking most of the spread, `MAX_LANE_DROPS` (40) was
+actually being reached and plateauing, and separately the pooled-stack
+height cycled through only 4 fixed values, so every 4th blocked drop
+landed exactly on an earlier one — together this looked like "water stops
+accumulating after a while" even though the underlying data kept
+climbing. Raised the cap to 400 (a genuine rendering-cost safety net, not
+a limit meant to matter) and replaced the `% 4` cycle with an asymptotic
+rise toward `POOL_MAX_RISE`, matching this design's other "keeps
+increasing, never a hard plateau" curves. Verified: 2 new frontend tests
+(38/38 frontend, 41/41 backend passing).
+
+One more from a follow-up screenshot: "water only ever pools right around
+bottles, never on open lane" — a calibration issue, not a mechanism bug.
+Bottles typically sit ~90px apart, but at 7px/drop and one new drop per
+25 units overflowed, reaching even the midpoint between two bottles took
+~300 units — in practice water almost always hit a neighbor and started
+pooling before it ever got far enough to visibly spread across open lane.
+`LANE_DROP_SPACING` raised 7→18px, growth rate 1-per-25→1-per-15 units.
+
+That fix immediately surfaced a real, separate bug Mai caught from another
+screenshot: "water only pools on the *side* of the bottle." With a busy
+conveyor, hundreds of drops can end up pooled against one nearby bottle,
+and `POOL_MAX_RISE` was originally 40 — close to `BOTTLE_HEIGHT` (46) —
+so nearly all of them bunched up near that asymptote, forming a dense
+band of water floating almost as high as the bottle itself, instead of a
+shallow puddle at ground level. `POOL_MAX_RISE` dropped 40→6. Verified: 1
+new frontend test (39/39 frontend, 41/41 backend passing) asserting no
+pooled drop ever rises more than 15px above the lane, regardless of how
+extreme the overflow amount.
+
+Shallower still wasn't the real fix, though — Mai's next screenshot made
+the actual problem clear: with a busy conveyor (bottles ~90px apart is
+typical), a bottle is very often boxed in tightly by neighbors on both
+sides, and clamping outward-spreading drops to those two edges (then
+piling extras up in place, however shallowly) puts nearly every drop at
+just the two edges — reading as water stuck to each bottle's *side*
+regardless of stack height, never as a puddle actually filling the gap
+between them. Replaced the whole clamp-and-pile-up mechanism for that
+case: `laneDrops()` now checks whether the natural spread would need more
+room than `laneBounds()` actually allows, and if so, distributes the
+*same* drop count evenly across the whole available gap instead — the
+vertical `POOL_MAX_RISE`/`POOL_RISE_SCALE` stacking is gone entirely,
+replaced by this horizontal even-fill. The open-lane case (room on at
+least one side) is unchanged — natural outward spread from the source,
+clamped only if it does reach a bottle. Verified: rewrote the two pooling
+tests to match (39/39 frontend, 41/41 backend still passing) — one
+confirming a boxed-in gap gets filled through its middle, not just its
+edges, the other confirming drops still never rise far above the lane
+under the new mechanism either.
+
+Also, separately: after being told to stop, `attacks/force_maintenance_overflow.py`
+still had NOZZLE_MAINTENANCE/NOZZLE stuck true server-side (expected,
+constraint #6 above — nothing auto-clears it) even across a frontend page
+reload, which only reconnects to the same backend state rather than
+resetting anything. Cleared by hand over Modbus each time this came up
+during the session; there's no code fix here, just a reminder that a
+frontend reload never resets backend register state.
+
+One more real bug, from a screenshot showing water sitting next to a
+bottle nowhere near the nozzle: `fillLevel` travels WITH a bottle once it
+leaves the station (`worldSim.js` never resets it) and never decreases,
+so a bottle that overflowed once and has long since moved on down the
+conveyor still reads as `overflowing` wherever it currently sits —
+without a check, it kept spawning a *fresh* puddle at its current
+position, even though the actual spill only ever happens at the station
+(`worldSim.js`'s `advance()` only ever fills whichever bottle
+`_bottleAtStation()` finds). Added an `atStation` gate (`STATION_POSITION
+± CONVEYOR_SPEED / 2`, the same window `_bottleAtStation()` itself uses)
+so the puddle/drip only ever render for the bottle currently actually at
+the station — a new `CONVEYOR_SPEED` constant added to `WorldView.jsx`
+for this, covered by `frontendWorldConstantsSync.test.js` alongside the
+others. Verified: 1 new frontend test (40/40 frontend, 41/41 backend
+passing) confirming a departed, still-"overflowing" bottle shows no
+puddle wherever it currently sits.
+
+**Dead end, then two more real bugs, then a cross-day wrap-up
+(2026-09-30 → 2026-10-01).** After the station-gating fix above, Mai kept
+reporting the puddle "still moves and comes back" with screenshots that
+looked like a completely different (older, solid-pill-shaped) design.
+Extensive server-side tracing (polling live `state_update`s and
+replaying `laneDrops`'s exact logic against them) repeatedly showed the
+rendered center position never actually moving — which turned out to be
+right, but beside the point: `lsof` found **three** Vite dev servers
+running simultaneously (today's, one from the previous Friday, one from
+2026-09-14), any of which `localhost:517{3,4,5}` could have been
+pointing at. The two stale ones were killed. That still didn't fix it —
+a private window on the correct port still showed the old-looking solid
+shape, and `curl`ing the dev server directly confirmed it *was* serving
+current source. The real explanation: enough overflow in a bounded gap
+packs hundreds of overlapping small circles densely enough that the
+whole cluster reads as one solid shape anyway, even though each circle
+individually is small — exactly the "one large shape" look rejected from
+the very start of this feature. Fixed with `MIN_DROP_SPACING` (a real
+circle-size floor) and `SATURATED_DROP_MAX_R` (radius grows slightly,
+capped low, once a gap is packed that densely, so there's still an
+"still accumulating" signal). A second, related complaint followed
+immediately — an evenly-spaced row of drops spanning a wide-open gap (no
+bottle nearby to bound it) looked like an artificial, mechanical grid
+rather than real spilled water — fixed with a small deterministic
+`jitter()`, scaled to a safe fraction of each drop's own slot so it can't
+reintroduce the overlap the spacing fix just solved. The attack script
+that had been running continuously for the whole investigation (~2.7
+hours, `floorSpill` past 1.4 million) was killed and the server reset for
+a clean, short (10s), controlled re-test. Verified: 42/42 frontend, 41/41
+backend passing. Takeaway for next time: when a report doesn't match
+what the code should produce, check *which server the browser is
+actually pointed at* (`lsof -iTCP -sTCP:LISTEN`) early, not last — several
+hours here went into server-side logic tracing that could never have
+found a wrong-port bug by construction, and it wasn't even the actual
+answer this time either (the browser *was* on the right port; the real
+bugs were in rendering density, found only once a longer-running live
+session produced a dramatically large accumulated amount than any earlier
+manual test had).
+
+**The actual root cause of "moves and comes back" (2026-10-01, root
+cause found).** Even after the density/jitter fixes above, Mai reported
+the puddle still relocating and returning — critically, *even after
+stopping the attack and confirming NOZZLE was off*, ruling out anything
+tied to active spraying. A deliberately engineered 120-tick trace (freeze
+a bottle at the station with `RUN=0`, engage the attack, then flip
+`RUN=1` partway through) surfaced two things: first, that in ordinary
+cycling, a bottle's own `LEVEL` sensor trips at `fillLevel >= 100` and
+autonomously drives `MOTOR` on via the state machine — completely
+independent of `NOZZLE_MAINTENANCE` — so a bottle at the station always
+gets shoved along at `fillLevel` ≈105, just under the 115 overflow
+threshold, and in practice *never* triggers its own bottle-anchored
+puddle during normal cycling; essentially all visible water is
+`floorSpill`. Second, and this was the actual bug: `laneDrops()` is a
+pure function of `(amount, bounds)`, and `bounds` is recomputed fresh
+every render from whichever bottles currently happen to be near the
+station. Bottles keep passing near the station constantly during
+ordinary operation, so the *entire* floor-spill layout kept reshuffling
+every single time a nearby bottle merely moved — with zero connection to
+whether `floorSpill` itself had changed at all. That's "moves and comes
+back": not a metaphor, the rendered positions literally were being
+thrown out and recomputed from scratch on unrelated bottle movement,
+over and over, forever, including long after an attack had stopped and
+nothing was accumulating. Fixed with `stableLaneDrops()` (a
+`useRef`-backed cache): the layout is only recomputed when the amount
+has grown enough to need meaningfully more drops, or the cached layout
+would now spill outside the current bounds — never merely because
+bounds fluctuated. A related, smaller complaint from the same round —
+"the spread doesn't grow" — turned out to be `SATURATED_GROWTH_SCALE`
+(300) making the saturated-growth radius signal from the density fix
+nearly imperceptible within a short test window; dropped to 40.
+Verified: a dedicated regression test re-renders with an unchanged
+`floorSpill` but a moved neighbor bottle and asserts byte-identical drop
+positions (43/43 frontend, 41/41 backend passing).
+
+**That still wasn't the fix.** Mai reported the same "moves and comes
+back" immediately after, confirming it happened even with `MOTOR` the
+only thing still running (attack stopped, `NOZZLE` off). The cache above
+recomputed whenever the cached layout would spill outside the *current*
+bounds — reasoning that only a genuinely-closer bottle would trigger
+that. What that missed: `MOTOR` cycles bottles past the station
+continuously *on its own*, independent of any attack (a bottle's `LEVEL`
+sensor autonomously drives it once full), so bounds narrow and widen on
+a short repeating cycle regardless of whether anything is accumulating.
+Every narrowing pass was a real bounds violation by that rule, so it
+kept recomputing into a cramped layout each time a bottle cycled back
+close — the layout never settled, it just kept re-chasing the
+nearest bottle's current position. Fixed by removing bounds as a
+recompute trigger entirely, in both directions — only `amount` growth
+recomputes now. Verified: widened the regression test to cover
+narrowing specifically (the direction the first version didn't protect)
+and repeated near/far cycling (5 round trips), all asserting positions
+never change (43/43 frontend, 41/41 backend passing).
+
+**Design reversal: the puddle now travels with a departing bottle
+(2026-10-01).** A screen recording Mai captured directly showed what the
+server-side traces above couldn't: a bottle visibly carrying an
+overflowed fill level moving down the belt, while the puddle it had
+spilled stayed behind at its old position instead of moving with it —
+"普通ならボトルと一緒にレーンの端までこぼれた水も行くはずなのに行って
+ないですね." Asked whether the puddle should (a) travel with the
+bottle, (b) stay fixed to the lane, or (c) something else, Mai picked
+"realistically it should move with the lane/belt" and then clarified
+further: BOTH behaviors are wanted at once — a puddle that's already
+formed travels with the bottle that spilled it, while water *currently*
+falling from the nozzle stays at the nozzle's fixed position
+("こぼれた水がボトルと一緒に移動するのもノズルから今現在溢れてる水が
+その場にあり続けるのも" どちらも). This is a direct reversal of the
+2026-09-30 `atStation` fix (§ above) that had made the puddle disappear
+once a bottle left the station window — that fix was solving a real bug
+(a stale puddle appearing under whichever different bottle later passed
+through the station), but the real cause was that the layout was computed
+in absolute pixel coordinates with no memory of which bottle it belonged
+to, not that the puddle itself was wrong to keep existing.
+Implementation: `laneDrops()` now returns each drop as `{ dx, dy, r }` —
+an offset *relative to* `centerX` — instead of an absolute `cx`;
+`stableLaneDrops()` caches that relative shape and re-applies it to
+whatever `centerX` currently is on every single render (`cx = centerX +
+dx`), so a cached layout translates smoothly as a bottle moves instead of
+staying frozen in place. The `atStation` gate was removed from the
+puddle's existence check entirely and now gates only the falling-drip
+circle (the actively-dripping-right-now indicator, which correctly should
+stay pinned to the physical nozzle). One consequence required a design
+fix of its own: once puddle existence isn't limited to the single narrow
+`atStation` window, more than one bottle can be `overflowing`
+simultaneously — a single shared position cache (fine when only one
+bottle could ever match) would thrash between two bottles' layouts every
+render. Switched to a `Map`-based cache keyed by each bottle's index in
+the `bottles` array (bottles have no stable id in `worldSim.js`; index is
+stable for a bottle's whole lifetime except the one tick its predecessor
+is discharged off the conveyor, a rare one-tick cosmetic edge case judged
+far cheaper than a shared-cache thrash on every render). Verified: 2 new
+regression tests (one asserting a moving bottle's puddle translates by a
+uniform delta across a re-render rather than reshuffling, one asserting
+two simultaneously-overflowing bottles' puddles both stay stable across a
+re-render) plus a rewrite of the now-obsolete "puddle disappears after
+leaving the station" test into its inverse; 47/47 frontend, 41/41 backend
+passing.
+
+**Overflow now actually drains as it moves (2026-10-01).** Immediately
+after the puddle-travels-with-the-bottle reversal above, Mai flagged that
+a puddle riding along forever at a constant amount looked wrong —
+"レーンが動いた時にボトルによって水もある程度動くはずなのに水の量が
+減っていない." Asked whether this should be a frontend-only visual decay
+or an actual `fillLevel` change, she chose the real thing. Added
+`WORLD.OVERFLOW_DRAIN_RATE` (`registers.js`) and a drain step in
+`worldSim.js`'s `advance()`: while `MOTOR` is actually moving a bottle,
+whatever `fillLevel` sits above `BOTTLE_CAPACITY` drains by that rate per
+tick, floored at `BOTTLE_CAPACITY` (never touching the bottle's
+legitimately-held contents) — gated on `MOTOR` specifically so a
+motionless overflowing bottle (e.g. parked at the station mid-attack,
+`RUN=0`) loses nothing, matching her own framing that water only moves
+(or drains) when the belt itself is actually moving it. This exposed a
+real latent bug in `stableLaneDrops()`: its recompute-threshold check was
+one-directional (`neededCount - cache.neededCount < RECOMPUTE_THRESHOLD`
+— a negative number is always less than 5), so it only ever triggered on
+*growth*; a shrinking `overflowAmount` never crossed it, leaving the
+puddle frozen at its largest-ever rendered size even as the real
+`fillLevel` drained back toward capacity underneath it. Fixed to a
+symmetric `Math.abs(neededCount - cache.neededCount)` check. Verified: 3
+new backend tests (drains while moving, floored at capacity; does not
+drain at all while motionless; never touches an at-or-under-capacity
+bottle) and 1 new frontend test (a large-then-drained `fillLevel`
+re-render shows fewer `.water-drop` elements, not the same stuck count);
+48/48 frontend, 44/44 backend passing. Server restarted on the new code.
+
+**Floor puddles now travel with the belt too (2026-10-01).** While
+explaining why the floor-spill puddle (NOZZLE sprayed with no bottle
+present) stayed fixed under the nozzle forever, Mai asked why — "水が
+ずっと定位置に固定されてるのがよくわからない." The honest answer: it
+had no `position` to move at all, just a single scalar total
+(`floorSpill`) with nothing to attach a location to. Asked whether it
+should move with the belt like the bottle puddle now does, she confirmed
+yes. Replaced `worldSim.js`'s scalar `floorSpill` with `floorPuddles`, an
+array of `{ position, amount }` — `advance()`'s move step now advances
+each one's position by `CONVEYOR_SPEED` under `MOTOR` and discharges any
+past `CONVEYOR_LENGTH`, exactly mirroring how a bottle moves and is
+discharged. Needed to be an array, not a single evolved value: once a
+puddle can move away from the station, a later spray with nothing there
+to catch it has to start a genuinely new puddle (`_floorPuddleAtStation()`,
+mirroring `_bottleAtStation()`) rather than reaching into one that's
+already moved on — otherwise a spray landing at tick 50 would somehow
+"reach back" and add to a puddle already halfway down the conveyor from
+an earlier spray. `server.js`'s `state_update` payload field renamed
+`floorSpill` → `floorPuddles` to match. `WorldView.jsx` rewritten to
+`.map()` over the array the same way it already does for bottles — each
+puddle gets its own `stableLaneDrops()` cache entry (a `Map` keyed by
+array index, same pattern and same reasoning as the per-bottle puddle
+cache above: more than one floor puddle can exist at once, so a single
+shared cache would thrash). The falling-drip that depicts water landing
+right now stays pinned to the nozzle's fixed position regardless —
+same split as the bottle case, existing puddles travel but freshly
+landing water always lands at the nozzle. Verified: rewrote 4 existing
+frontend tests from the old scalar `floorSpill` prop to the new
+`floorPuddles` array shape, added 4 new backend tests (puddle travels
+under MOTOR; a fresh spray after the old puddle has moved on starts a
+second puddle rather than reaching back into it; discharge past
+`CONVEYOR_LENGTH`) and 2 new frontend tests (a floor puddle translates
+smoothly as its position moves; two simultaneous floor puddles both stay
+independently stable); 50/50 frontend, 47/47 backend passing. Server
+restarted on the new code.
+
+**Overflow growth must never plateau — rows instead of radius
+(2026-10-01).** Mai's next report: "ある程度の量になると増えなくなる"
+(once it reaches a certain amount, it stops increasing) — the
+radius-growth "still accumulating" signal from the 2026-09-30 session
+(`MIN_DROP_SPACING`/`SATURATED_DROP_MAX_R`, an asymptotic approach to a
+fixed cap) was, by construction, always going to become imperceptible
+eventually, no matter how the curve was tuned. Asked how she pictured
+the water actually escaping once a gap filled up, she confirmed: it
+should spill out past the lane's own edges, like a real puddle
+overflowing a bounded trough. Rewrote `laneDrops()`'s boxed-in branch to
+stack genuinely additional ROWS once a row's own capacity
+(`maxFittingDrops`) is exceeded — `rowIndex = Math.floor(i /
+maxFittingDrops)` — a hard linear addition with no ceiling short of
+`MAX_LANE_DROPS` (a pure rendering-cost safety net, not a visual cap),
+instead of growing each existing drop's radius. Deliberately
+single-direction (`dy` only grows downward, below the belt, never
+upward): going upward risks landing right back on the earlier-rejected
+"water climbing the bottle's own side" look from the same 2026-09-30
+session — spilling off the conveyor's edge downward reads unambiguously
+as overflow instead. Removed `SATURATED_DROP_MAX_R`/
+`SATURATED_GROWTH_SCALE` entirely — no longer needed, every drop is now
+a fixed `LANE_DROP_R`. One subtlety: a single-row amount (no overflow
+into a second row yet) still has to spread edge-to-edge across the
+*whole* available gap using its own actual count as the column count,
+reproducing the original single-row behavior exactly — using the fixed
+`maxFittingDrops` grid for a lone partial row (what a first pass at this
+did) left it clustered short of the gap's far edge instead, breaking an
+existing "pools against the neighboring bottle" test. Only once there's
+a genuine second row do all rows switch to sharing the same
+`maxFittingDrops` columns, so they stack directly on top of each other.
+Verified: reworked the existing "never merge into one solid shape" test
+to group drops by row (cy) and check spacing *within* each row — two
+drops in different rows are already far apart vertically, so comparing
+their raw horizontal distance regardless of row said nothing real about
+visual overlap — and added a new test confirming strictly more distinct
+rows exist at an extreme overflow amount than at a moderate one, which
+exercises the actual "never stops growing" property rather than just
+checking the old bug's absence. 51/51 frontend, 47/47 backend passing
+(backend untouched this round, re-verified anyway).
 
 ## What not to do
 
