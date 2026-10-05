@@ -60,6 +60,30 @@ terminal:
   `--verify` reports how long `LEVEL` has been stuck true without
   clearing (the protocol-visible proxy) — watch the frontend's World
   View for the actual overflow (the bottle turns red and "drips").
+- **`force_maintenance_underfill.py [--verify]`** — new attack, no
+  original counterpart. The other maintenance-mode Coil's turn: engages
+  `MOTOR_MAINTENANCE` (ARCHITECTURE.md §6.4) and continuously forces
+  `MOTOR=1`, overriding the state machine's normal MOTOR=false-while-
+  FILLING behavior — so every bottle gets dragged out of the station
+  after exactly one scan (~100ms) of filling instead of being held
+  still long enough to actually fill. Doesn't touch `RUN` directly — but
+  `MOTOR_MAINTENANCE` means `RUN` loses all effect on `MOTOR` for as long
+  as this runs, so `RUN` itself still reads correctly while an operator's
+  Stop button silently stops doing anything to the belt (Mai, testing
+  live, 2026-10-05: confirmed by reading `softPlc.js`'s `tick()` —
+  `MOTOR_MAINTENANCE` skips the re-assert line unconditionally, so a
+  freshly-computed `MOTOR: false` from `RUN=0` is simply never applied).
+  Not perfectly stealthy, then — an operator who actually presses Stop
+  and watches the belt would notice — but RUN/the HMI's own displayed
+  state never lies, and the degraded product itself is the primary,
+  harder-to-notice effect: real-world precedent is Stuxnet's effect on
+  Natanz's centrifuges (it degraded the enrichment *grade* while
+  replaying fake normal sensor values to operators), which this mirrors
+  more closely than the overflow attack does. `--verify` reports bottles
+  reaching the station vs. how many ever finish filling (`LEVEL` trips)
+  — the gap between the two is bottles silently shipping underfilled.
+  Verified end-to-end in `backend/test/worldSim.test.js` (not just
+  live): across many simulated bottles, `LEVEL` never trips once.
 - **`recon.py`** — new script, no original counterpart, and the only
   one here that's read-only: sends zero writes. Polls every register
   in a tight loop and logs a timestamped line whenever any value
@@ -69,7 +93,7 @@ terminal:
   entire process rhythm (RUN/STOP cycles, bottles filling, sensor
   timing) without the plant or its operator ever knowing.
 
-All six take `--host`/`--port` (default `127.0.0.1:502`) and stop
+All seven take `--host`/`--port` (default `127.0.0.1:502`) and stop
 with Ctrl+C.
 
 - **`mbaps_demo.py`** — not an attack on `:502` at all. Compares a
