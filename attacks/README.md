@@ -119,6 +119,23 @@ terminal:
 All eight take `--host`/`--port` (default `127.0.0.1:502`) and stop
 with Ctrl+C.
 
+## Utilities (not attacks)
+
+- **`reset_maintenance.py`** — clears `MOTOR_MAINTENANCE`/
+  `NOZZLE_MAINTENANCE` so a demo can move straight on to the next attack
+  without restarting the backend. Nothing auto-clears those Coils once a
+  maintenance-mode attack sets them (ARCHITECTURE.md §6.4, deliberate),
+  and the HMI has no button for it either (`Hmi.jsx` only ever sends
+  `RUN`) — so this is a raw Modbus write, technically no different from
+  what an attacker could do with the same access. It is **not** a model
+  of legitimate incident recovery; see the "still open" item about
+  extending mbaps' role-based write restriction to the maintenance
+  Coils for what that would actually look like. Only `stop_all.py`,
+  `deny_stop.py`, `force_coil_lie.py`, and `disrupt_spawn.py` need no
+  equivalent: none of them touch a `_MAINTENANCE` Coil, so the scan
+  cycle's own re-assert (or just pressing Run/Stop on the HMI) clears
+  their effect the moment the script stops, by design.
+
 - **`mbaps_demo.py`** — not an attack on `:502` at all. Compares a
   `deny_stop.py`-style `RUN=1` write against the opt-in, mutually-TLS
   MODBUS/TCP Security endpoint on `:802`
