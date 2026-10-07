@@ -22,7 +22,9 @@ python3 -m venv .venv
 ## Scripts
 
 Run the backend first (`cd ../backend && npm start`), then in another
-terminal:
+terminal. If the backend logged a fallback to `:5020` (Linux, running
+`npm start` directly rather than via Docker — see the root `README.md`),
+pass `--port 5020` to every script below instead of the default `502`.
 
 - **`stop_all.py`** — floods `RUN=0`. Denial of service: the plant
   halts and stays halted. Direct port of the original's `stop_all.py`
