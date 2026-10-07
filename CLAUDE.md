@@ -645,6 +645,36 @@ exercises the actual "never stops growing" property rather than just
 checking the old bug's absence. 51/51 frontend, 47/47 backend passing
 (backend untouched this round, re-verified anyway).
 
+**A third maintenance-mode attack — freeze, an availability failure
+(2026-10-07).** Mai asked what attacks are actually realistic in the
+field before picking the next one to build; settled on TRITON/TRISIS
+(2017, a Saudi petrochemical plant) as the precedent, which targeted a
+Safety Instrumented System's own automatic corrective reaction rather
+than a process actuator directly. `attacks/force_maintenance_freeze.py`
+reproduces that shape structurally: engages `MOTOR_MAINTENANCE` and
+continuously forces `MOTOR=0` — the mirror image of
+`force_maintenance_underfill.py` — so a full bottle the state machine
+would otherwise move away from the station (§6's IDLE transition) never
+moves, and the line never spawns a replacement either (`worldSim.js`
+only spawns while `MOTOR` is on), freezing the whole conveyor rather
+than just jamming the station. Same `RUN`-blindness as the other two
+maintenance-mode attacks — `RUN` is never written, so this is
+completely invisible to `tamperWarning` (§6.2), which only watches
+`RUN` write-rate, and no HMI Stop/Start cycle can clear it either (only
+clearing the maintenance Coil itself can). Honest caveat written into
+the script's own docstring, matching the underfill attack's precedent:
+unlike underfill, this is *not* visually stealthy — a motionless, full
+bottle is plainly visible in the World View; what's hidden is only
+which Modbus register would ever betray it to passive monitoring.
+Verified end-to-end (not just predicted): a new `backend/test/worldSim.test.js`
+regression test (50/50 backend tests passing) seeds a bottle already
+full at the station and confirms it never moves and no replacement ever
+spawns across many simulated ticks, plus a live check against a running
+server — a bottle filled normally, then froze in place with
+`LEVEL`/`CONTACT`/`RUN` all unchanged for 2s of forced ticks, zero new
+`CONTACT` pulses. `attacks/README.md` and `ARCHITECTURE.md` §6.4 updated
+to match (eight attack scripts now, up from seven).
+
 ## What not to do
 
 - Don't reintroduce the original's five-separate-Modbus-server topology

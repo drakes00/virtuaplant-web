@@ -84,6 +84,29 @@ terminal:
   — the gap between the two is bottles silently shipping underfilled.
   Verified end-to-end in `backend/test/worldSim.test.js` (not just
   live): across many simulated bottles, `LEVEL` never trips once.
+- **`force_maintenance_freeze.py [--verify]`** — new attack, no original
+  counterpart. The third maintenance-mode attack, along an availability
+  axis rather than quantity or quality: engages `MOTOR_MAINTENANCE`
+  (ARCHITECTURE.md §6.4) and continuously forces `MOTOR=0` — the mirror
+  image of `force_maintenance_underfill.py` above. A full bottle the
+  state machine would otherwise move away from the station (§6's IDLE
+  transition) never moves, and the line behind it never gets a
+  replacement either (`worldSim.js` only spawns new bottles while
+  `MOTOR` is on), so the whole conveyor freezes solid. Doesn't touch
+  `RUN` — same as the other two maintenance-mode attacks, `RUN` keeps
+  reading exactly as the operator left it, so this is completely
+  invisible to `tamperWarning` (ARCHITECTURE.md §6.2), which only
+  watches `RUN` write-rate, not `MOTOR_MAINTENANCE`. Real-world
+  precedent: TRITON/TRISIS (2017), which targeted a Safety Instrumented
+  System's own automatic corrective action rather than a process
+  actuator directly — see the script's docstring for the full parallel,
+  including the honest caveat that the frozen bottle itself is plainly
+  visible in the frontend, unlike the underfill attack's subtler
+  symptom. `--verify` counts `CONTACT` pulses (new bottles reaching the
+  station) since the freeze engaged — should stay at 0. Verified
+  end-to-end in `backend/test/worldSim.test.js` (not just live): a
+  bottle seeded full at the station never moves across many simulated
+  ticks, and no replacement ever spawns behind it.
 - **`recon.py`** — new script, no original counterpart, and the only
   one here that's read-only: sends zero writes. Polls every register
   in a tight loop and logs a timestamped line whenever any value
@@ -93,7 +116,7 @@ terminal:
   entire process rhythm (RUN/STOP cycles, bottles filling, sensor
   timing) without the plant or its operator ever knowing.
 
-All seven take `--host`/`--port` (default `127.0.0.1:502`) and stop
+All eight take `--host`/`--port` (default `127.0.0.1:502`) and stop
 with Ctrl+C.
 
 - **`mbaps_demo.py`** — not an attack on `:502` at all. Compares a
