@@ -14,10 +14,16 @@ you need to write a new attack from scratch in any language.
 
 ## Setup
 
+Uses [Poetry](https://python-poetry.org/) for dependency management,
+same as the original VirtuaPlant's own `pyproject.toml`:
+
 ```
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+poetry install
 ```
+
+Run any script with `poetry run python3 <script>.py`, or
+`poetry shell` once to drop into the environment for the rest of the
+session.
 
 ## Scripts
 

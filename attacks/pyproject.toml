@@ -1,0 +1,15 @@
+[tool.poetry]
+name = "virtuaplant-web-attacks"
+version = "0.1.0"
+description = "Attack scripts against VirtuaPlant Web's Modbus TCP server"
+authors = ["Mai Igarashi"]
+readme = "README.md"
+package-mode = false
+
+[tool.poetry.dependencies]
+python = "^3.9"
+pymodbus = "^3.8.3"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
