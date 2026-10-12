@@ -122,6 +122,7 @@ backend/
   package.json
 frontend/            — React + Vite (plain JS). World View + HMI implemented (ARCHITECTURE.md §3.5/§3.6), see frontend/README.md
 attacks/             — Python 3 + pymodbus attack scripts against the Modbus TCP server, see attacks/README.md and ARCHITECTURE.md §9
+client/              — prototype: standalone GTK3 operator client (pymodbus), see client/README.md
 ```
 
 **Status as of 2026-09-10:** `softPlc.js`'s state machine and
@@ -674,6 +675,56 @@ server — a bottle filled normally, then froze in place with
 `LEVEL`/`CONTACT`/`RUN` all unchanged for 2s of forced ticks, zero new
 `CONTACT` pulses. `attacks/README.md` and `ARCHITECTURE.md` §6.4 updated
 to match (eight attack scripts now, up from seven).
+
+**Operator client prototype — `client/` (2026-10-08).** A "time
+permitting" idea from the supervisor (Maxime Puys): a standalone
+Linux-native client that connects over Modbus, closer to the original
+VirtuaPlant's own topology (an independent operator terminal talking to
+the PLC over Modbus, rather than only a browser UI). `client/hmi_client.py`
+is the GTK3 counterpart to the original's `hmi.py`, but rebuilt against
+this project's real register map — real Modbus TCP Coils/Discrete Inputs
+via `pymodbus` (same library and connection pattern as `attacks/`), not
+the original's single holding-register block. Same six status rows and
+Run/Stop controls as the original, plus something neither the original
+nor `frontend/src/Hmi.jsx` has: status rows and Clear buttons for
+`MOTOR_MAINTENANCE`/`NOZZLE_MAINTENANCE` (§6.4) — until now the only way
+to clear those Coils was `attacks/reset_maintenance.py`, a raw
+unauthenticated write with no operator-facing UI at all. This prototype
+still talks to the plain, unauthenticated `:502` server (no mbaps-style
+RBAC); see §9's "still open" item for what extending that to the
+maintenance Coils would take.
+
+First draft also ported the original's Open/Close Nozzle/Start/Stop
+Conveyor buttons — caught, the same day, from Mai asking whether
+`update_status()` sharing `recon.py`'s read-only polling logic meant
+"buttons other than RUN don't actually do anything." Right instinct,
+wrong mechanism: `MOTOR`/`NOZZLE` are recomputed unconditionally every
+~100ms scan from `RUN`/`CONTACT`/`LEVEL` (constraint #6), so a direct
+write to either reverts before this client's own 1s poll could ever
+show it — the same transient-write effect `attacks/force_coil_lie.py`
+demonstrates (§9's "don't assume forcing MOTOR/NOZZLE..." note applies
+here too). `Hmi.jsx` had already made the same call; those 4 buttons
+were removed, replaced with an in-UI note explaining why, and `RUN` is
+the only standing manual command. Same review pass added: a
+confirmation dialog on the two Clear buttons (an operationally
+significant override, not a one-click toggle); a timestamped action
+log (`operator_actions.log`, also to stdout) of every write, closing
+the "no record of who cleared it or when" half of the
+`reset_maintenance.py` gap quoted above; and narrowed `write_coil`'s
+error handling from a bare `except Exception: pass` (silently swallowed
+write failures) to catching `ModbusException` and surfacing the failure
+in the Connection Status row.
+
+Verified end-to-end: `poetry install` builds `pygobject` against
+Homebrew's GTK3 on Mai's machine; with the backend running, launched the
+client and confirmed Coil/DI reads render correctly, `RUN` writes
+propagate to `MOTOR` as expected, and writing `MOTOR_MAINTENANCE=False`
+(the same write the Clear button's dialog makes on confirm) clears a
+maintenance Coil set externally, with both that write and a `RUN` write
+correctly appearing in `operator_actions.log` — no crash across repeated
+polls. Status: prototype, not a finished deliverable; not mentioned in
+CLAUDE.md's "What not to do" list below because it doesn't touch any of
+those constraints (it's a Modbus *client*, not a server change).
 
 ## What not to do
 
