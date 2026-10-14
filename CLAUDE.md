@@ -726,6 +726,66 @@ polls. Status: prototype, not a finished deliverable; not mentioned in
 CLAUDE.md's "What not to do" list below because it doesn't touch any of
 those constraints (it's a Modbus *client*, not a server change).
 
+**Documentation/code-quality pass (2026-10-12).** Maxime Puys's
+direction after the implementation phase wrapped: spend a few days on
+documentation and code quality — he'll test everything himself the
+morning of 2026-10-15. (He separately floated, explicitly as "worth
+investigating but not doing," a future second scenario besides the
+bottle-filling plant with a different GUI/variable set — noted for
+later, not started.)
+
+Added `ruff` as a dev dependency to both `attacks/pyproject.toml` and
+`client/pyproject.toml` (neither Python directory had any linter before
+this, unlike the frontend's `oxlint`). It found 3 genuinely dead
+imports — `attacks/recon.py` importing `MOTOR`/`NOZZLE`/`CONTACT` and
+`attacks/force_maintenance_freeze.py` importing `CONTACT`, none actually
+referenced by name because both scripts read contiguous register ranges
+(`read_coils(RUN, count=3)` etc.) instead — plus import-ordering and a
+couple of stale `# noqa: E402` comments in `client/hmi_client.py`, all
+fixed via `ruff --fix`. `mbaps_demo.py`'s intentionally-blind
+`except Exception` (already explained in an existing comment — showing
+*how* each TLS identity fails, not one specific exception type) got an
+explicit `# noqa: BLE001` instead of being rewritten. `EXE001`
+(shebang present but not `chmod +x`) is disabled project-wide in both
+`pyproject.toml`s with a comment — every script here runs via
+`poetry run python3 <script>.py` (never executed directly), so the rule
+doesn't apply to how this repo actually invokes them.
+
+Added `oxlint` to `backend/` too (`npm run lint`), matching the
+frontend. Found zero issues even with the `node`/`promise` plugins
+enabled — added for parity/going forward, not because anything was
+actually wrong.
+
+Investigated the frontend's 10 pre-existing `oxlint` `react/refs`
+warnings (`WorldView.jsx`'s `stableLaneDrops()` ref-based caching,
+§ above). Deliberately did **not** refactor: the cache's whole reason
+to exist is giving a dynamically-many set of overflowing
+bottles/floor puddles each their own stable layout, and the number of
+puddles varies at runtime — Rules of Hooks forbids calling
+`useMemo`/`useRef` a variable number of times inside `.map()`, which is
+exactly why this uses a manually-managed ref `Map` instead. That
+mechanism took many rounds of live-tested iteration (the 2026-09-30 to
+2026-10-01 entries above) to land correctly; rewriting it now, days
+before Maxime's own test pass, to silence a lint rule with no
+observed runtime problem was judged not worth the regression risk.
+Disabled `react/refs` in `frontend/.oxlintrc.json` instead, with a
+comment explaining why.
+
+Found and fixed one **real, currently-broken CI workflow**:
+`.github/workflows/docker-build.yml` still ran
+`pip install -r attacks/requirements.txt`, a file deleted by the
+2026-10-07/08 Poetry migration (the attacks/ Poetry entry above) —
+meaning this workflow would fail outright on its next trigger. Rewrote
+it to `pip install poetry` + `poetry install` +
+`poetry run python3 ...` for the smoke test. Also fixed a stale comment
+in `backend-tests.yml` claiming only `softPlc.test.js` runs there (it
+runs all 5 backend test files) and added an `npm run lint` step next to
+it.
+
+All fixes verified: 50/50 backend tests, 52/52 frontend tests, and all
+three lint commands (`attacks`/`client` `poetry run ruff check .`,
+`backend`/`frontend` `npm run lint`) passing after every change above.
+
 ## What not to do
 
 - Don't reintroduce the original's five-separate-Modbus-server topology

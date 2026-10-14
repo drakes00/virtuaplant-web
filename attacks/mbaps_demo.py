@@ -63,7 +63,7 @@ def try_write_run(label, host, port, ca_file, certfile=None, keyfile=None):
                 print("  write ACCEPTED — RUN=1 landed")
         finally:
             client.close()
-    except Exception as exc:  # the whole point here is showing *how* each identity fails
+    except Exception as exc:  # noqa: BLE001 - the whole point here is showing *how* each identity fails
         print(f"  connection refused during the TLS handshake: {exc}")
 
 

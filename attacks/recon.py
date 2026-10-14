@@ -20,7 +20,13 @@ process's normal rhythm before crafting a convincing active attack
 import argparse
 import time
 
-from common import CONTACT, LEVEL, MOTOR, NOZZLE, RUN, UNIT_ID, connect, run_until_interrupted
+from common import (
+    LEVEL,
+    RUN,
+    UNIT_ID,
+    connect,
+    run_until_interrupted,
+)
 
 TAGS = ["RUN", "MOTOR", "NOZZLE", "LEVEL", "CONTACT"]
 

@@ -13,3 +13,15 @@ pymodbus = "^3.8.3"
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
+
+[dependency-groups]
+dev = [
+    "ruff (>=0.17.0,<0.18.0)"
+]
+
+[tool.ruff.lint]
+# EXE001 (shebang present but file not chmod +x) doesn't apply here —
+# every script is invoked as `poetry run python3 <script>.py`
+# (README.md), never executed directly, so the shebang is just a
+# conventional header, not a sign the file should be +x.
+ignore = ["EXE001"]

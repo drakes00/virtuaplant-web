@@ -39,7 +39,15 @@ actual overflow.
 import argparse
 import time
 
-from common import LEVEL, NOZZLE, NOZZLE_MAINTENANCE, RUN, UNIT_ID, connect, run_until_interrupted
+from common import (
+    LEVEL,
+    NOZZLE,
+    NOZZLE_MAINTENANCE,
+    RUN,
+    UNIT_ID,
+    connect,
+    run_until_interrupted,
+)
 
 
 def main():

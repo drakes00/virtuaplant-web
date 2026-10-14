@@ -46,7 +46,14 @@ machine tries, and fails, to move it away.
 import argparse
 import time
 
-from common import CONTACT, LEVEL, MOTOR, MOTOR_MAINTENANCE, UNIT_ID, connect, run_until_interrupted
+from common import (
+    LEVEL,
+    MOTOR,
+    MOTOR_MAINTENANCE,
+    UNIT_ID,
+    connect,
+    run_until_interrupted,
+)
 
 
 def main():
