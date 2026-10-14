@@ -25,6 +25,22 @@ Run any script with `poetry run python3 <script>.py`, or
 `poetry shell` once to drop into the environment for the rest of the
 session.
 
+## Tests
+
+`common.py` (the connection helper and register map every script above
+imports) has a unit test suite — no running backend needed:
+
+```
+poetry run pytest
+```
+
+Covers `connect()`/`run_until_interrupted()` against a mocked Modbus
+client, plus a check that `common.py`'s register addresses still match
+`../backend/src/registers.js` (the two are hand-kept in sync; this is
+what catches it if they ever drift). Runs in CI on every push/PR
+touching `attacks/**` (`.github/workflows/attacks-tests.yml`), alongside
+`docker-build.yml`'s separate live smoke test against a real container.
+
 ## Scripts
 
 Run the backend first (`cd ../backend && npm start`), then in another

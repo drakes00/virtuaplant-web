@@ -1,0 +1,35 @@
+name: Attack scripts tests
+
+on:
+  push:
+    paths:
+      - 'attacks/**'
+      - '.github/workflows/attacks-tests.yml'
+  pull_request:
+    paths:
+      - 'attacks/**'
+      - '.github/workflows/attacks-tests.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: attacks
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pip install poetry
+      - run: poetry install
+
+      - run: poetry run ruff check .
+
+      # Unit tests only (test_common.py) — no running backend needed.
+      # docker-build.yml separately runs a live attack (stop_all.py)
+      # against a real container; that integration smoke test is
+      # intentionally not duplicated here.
+      - run: poetry run pytest -v

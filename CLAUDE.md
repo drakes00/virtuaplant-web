@@ -786,6 +786,50 @@ All fixes verified: 50/50 backend tests, 52/52 frontend tests, and all
 three lint commands (`attacks`/`client` `poetry run ruff check .`,
 `backend`/`frontend` `npm run lint`) passing after every change above.
 
+**Python-side test coverage added — attacks/ and client/ had zero
+automated tests before this (2026-10-14).** Puys's 10/12 direction was
+"ドキュメントとテストに集中してほしい" (documentation AND tests, not
+just general "code quality" — a framing the 2026-10-12 entry above
+missed); `attacks/`'s only existing coverage was `docker-build.yml`'s
+live Docker smoke test (`stop_all.py` against a real container), and
+`client/` had none at all, since both are standalone Python directories
+outside Node's `npm test`.
+
+Added `pytest` as a dev dependency to both `attacks/pyproject.toml` and
+`client/pyproject.toml` — pinned to `^8.0`, not the newer `^9.1` Poetry
+resolved by default, since `pytest` 9 requires Python >=3.10 and both
+`pyproject.toml`s declare `python = "^3.9"`. New `attacks/test_common.py`
+(7 cases) and `client/test_common.py` (5 cases) cover each directory's
+`common.py`: `connect()`/`run_until_interrupted()` against a mocked
+`ModbusTcpClient` (no live server needed), plus — the more valuable
+half — a register-map sync check. Both `common.py` modules hand-copy
+`backend/src/registers.js`'s Coil/Discrete Input addresses (their own
+docstrings say so) with nothing to catch drift if one side changes
+without the other; `backend/test/frontendWorldConstantsSync.test.js`
+already closes this same gap between `registers.js` and `WorldView.jsx`
+on the frontend side (regex-extracting the other language's source at
+test time) — these two new tests apply that identical technique to the
+Python side.
+
+New `.github/workflows/attacks-tests.yml` (ruff + pytest, triggered on
+`attacks/**`) gives `attacks/` its first unit-level CI, separate from
+`docker-build.yml`'s existing live integration smoke test. **Deliberately
+did not** add an equivalent workflow for `client/`: its only
+non-test dependency is `pygobject`, which needs GTK3's native dev
+libraries to build (verified working only against Homebrew's GTK3 on
+Mai's own machine, per the 2026-10-08 entry above) — getting that right
+on a bare `ubuntu-latest` runner needs apt packages this pass couldn't
+verify, and a broken/flaky CI workflow two days before Puys's own test
+would be a worse outcome than no CI at all for this prototype.
+`client/test_common.py` itself only imports `common.py` (no `gi`/GTK),
+so it runs standalone via `poetry run pytest` without GTK installed at
+all — it just isn't wired into CI. Both READMEs got a short "Tests"
+section documenting this.
+
+Verified: `poetry run pytest` (7/7 `attacks`, 5/5 `client`) and
+`poetry run ruff check .` both pass in both directories; existing 50/50
+backend + 52/52 frontend suites untouched and still passing.
+
 ## What not to do
 
 - Don't reintroduce the original's five-separate-Modbus-server topology
