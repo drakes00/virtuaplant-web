@@ -168,7 +168,13 @@ with Ctrl+C.
   certificate, a read-only `Viewer` certificate, and a read+write
   `Operator` certificate. Needs `../backend/certs/generate-certs.sh` run
   first. See `ARCHITECTURE.md` §6.3 for what this protection is (and
-  isn't).
+  isn't). **Testing against the Docker container instead of `npm
+  start`?** Run `generate-certs.sh` *before* `docker build` (the
+  Dockerfile copies `backend/certs/` at build time, not run time) and
+  start the container with `-e MODBUS_SECURITY_ENABLED=true -p
+  802:802` — see root `README.md`'s Docker section. Skip either step
+  and this script (and `deny_stop_authenticated.py` below) fail to
+  connect to `:802` at all, since the server never started listening.
 - **`deny_stop_authenticated.py`** — the other half of that point.
   Floods `RUN=1` against `:802` using a genuine `Operator` certificate
   (not a missing/read-only one), continuously rather than once. Every

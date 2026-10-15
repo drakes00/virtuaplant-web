@@ -691,8 +691,8 @@ nor `frontend/src/Hmi.jsx` has: status rows and Clear buttons for
 to clear those Coils was `attacks/reset_maintenance.py`, a raw
 unauthenticated write with no operator-facing UI at all. This prototype
 still talks to the plain, unauthenticated `:502` server (no mbaps-style
-RBAC); see §9's "still open" item for what extending that to the
-maintenance Coils would take.
+RBAC) — see the 2026-10-15 entry below for `--secure`, which closes
+this gap.
 
 First draft also ported the original's Open/Close Nozzle/Start/Stop
 Conveyor buttons — caught, the same day, from Mai asking whether
@@ -829,6 +829,54 @@ section documenting this.
 Verified: `poetry run pytest` (7/7 `attacks`, 5/5 `client`) and
 `poetry run ruff check .` both pass in both directories; existing 50/50
 backend + 52/52 frontend suites untouched and still passing.
+
+**Docker build was silently missing mbaps — found by Puys testing the
+container himself (2026-10-15).** Testing ahead of his planned 10/15
+morning pass, he hit certificate errors in `deny_stop_authenticated.py`
+and `mbaps_demo.py` against the Docker image specifically (not against
+`npm start`). Root cause: the Dockerfile never `COPY`'d `backend/certs/`
+into the image at all, and the root `README.md`'s `docker run` example
+didn't publish `:802` or set `MODBUS_SECURITY_ENABLED=true` either — so
+`secureModbusServer.js` never had certs to read and never started in
+any image built from this Dockerfile, including his. Fixed: Dockerfile
+now copies `backend/certs/` (whatever's there at build time — certs
+must be generated with `generate-certs.sh` *before* `docker build`,
+same as the existing local-dev workflow, just now actually reaching the
+image); root `README.md` and `attacks/README.md` document the full
+build+run command for testing mbaps via Docker; `ARCHITECTURE.md` §7's
+port list now includes `:802` and states explicitly that the web HMI
+never uses Modbus (plain or mbaps) at all, only WebSocket — answering
+another question from his testing. `docker-build.yml` CI extended with
+a live mbaps smoke test (generates certs, builds, runs with mbaps
+enabled, confirms no-cert/Viewer rejected and Operator accepted)
+so this exact gap can't silently regress again.
+
+**Operator client (`client/`) gets `--secure` — real mbaps support, not
+just documentation (2026-10-15).** Puys's testing also surfaced that
+`client/`'s own docstring/README referred to extending it to mbaps as a
+"still open" item pointing at an `ARCHITECTURE.md` §9 section that, by
+this point, no longer actually existed — a stale cross-reference, not
+a real design decision to leave it unauthenticated forever (the
+2026-10-08 entry above already flagged it as deferred, not refused).
+Implemented: `client/common.py` gains `connect_secure()` (mutual TLS,
+Operator role by default — mirrors `attacks/mbaps_demo.py`'s
+`build_ssl_context`, duplicated rather than imported, same reasoning as
+the register-map duplication already in this file), and
+`hmi_client.py` gains `--secure`/`--certs-dir` flags that switch the
+whole client onto `:802` instead of `:502`. Doesn't change which Coils
+the client can write — mbaps authenticates the connection's identity,
+not per-register permissions beyond the existing Operator/Viewer
+read-write split — it only changes how that connection itself is
+authenticated, closing the "still unauthenticated" half of the
+audit-log gap the 2026-10-08 entry left open. Verified end-to-end
+against a live backend (`MODBUS_SECURITY_ENABLED=true`), not just
+mocked: `connect_secure` with the Operator cert wrote `RUN` and read it
+back successfully; the same call with the Viewer cert was correctly
+rejected at the Modbus level. 2 new `client/test_common.py` cases (a
+fake `ssl.SSLContext`/`ModbusTlsClient`, same mocking style as the
+existing `connect()` tests) plus a register-map sync test for
+`MODBUS_PORT`/`MODBUS_SECURITY_PORT` (10/10 `client` tests passing,
+`ruff check .` clean). `client/README.md` documents the new flag.
 
 ## What not to do
 
