@@ -939,16 +939,20 @@ explainer file at `~/internship/notes/web-app-explained.md` — written for
 her own learning, in Japanese. It covers: what the project is and why,
 the current architecture in plain terms, a comparison table against the
 original Python VirtuaPlant implementation (`~/internship/virtuaplant/plants/bottle-filling/`),
-a running "current progress" section, and a small glossary. This applies
-no matter which tool did the work, same as the dated work log.
+and a small glossary. This applies no matter which tool did the work,
+same as the dated work log.
 
-Whenever you finish a meaningful chunk of work in this repo, update this
-file too (not just the dated log): refresh the "現在の進捗" section, and
-if the change affects how a component works or diverges further from the
-original VirtuaPlant, update the relevant explanation/comparison-table
-row — don't just append, keep it accurate as a snapshot. If this file
-isn't reachable from where you're running, say so rather than skipping
-it silently, same as for the dated work log.
+(This file used to also carry a running "現在の進捗" section, removed
+2026-10-15 — Mai felt it duplicated the dated work log above with no
+real added value, since both ended up tracking the same chronological
+progress. The dated log is the one place that history lives now.)
+
+Whenever you finish a meaningful chunk of work in this repo that changes
+how a component works or diverges further from the original VirtuaPlant,
+update this file's relevant explanation/comparison-table row too (not
+just the dated log) — don't just append, keep it accurate as a
+snapshot. If this file isn't reachable from where you're running, say so
+rather than skipping it silently, same as for the dated work log.
 
 ## Reference material
 
