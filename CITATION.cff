@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "OT Playground"
+abstract: "Two self-contained, Dockerized simulators for teaching the security of industrial and automotive networks: a bottle-filling plant controlled over Modbus TCP, and a car whose ECUs talk over a simulated CAN bus."
+type: software
+authors:
+  - family-names: Igarashi
+    given-names: Mai
+    affiliation: "LIMOS (UMR 6158), Université Clermont Auvergne"
+    website: "https://github.com/m41-o"
+  - family-names: Puys
+    given-names: Maxime
+    orcid: "https://orcid.org/0000-0001-6127-9816"
+    affiliation: "LIMOS (UMR 6158), Université Clermont Auvergne"
+    website: "https://maxime.puys.name"
+repository-code: "https://github.com/drakes00/ot-playground"
+license: PolyForm-Noncommercial-1.0.0
+version: "1.0.0"
+date-released: 2026-12-21
+keywords:
+  - industrial control systems
+  - SCADA security
+  - Modbus
+  - CAN bus
+  - automotive security
+  - cybersecurity education
